@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { filterRepos, trackAdditions, type Options } from './filters.ts';
+import { filterRepos, indexForks, trackAdditions, type Options } from './filters.ts';
 
 const repos = [
   { id: 1, full_name: 'example-team/sample-app', collaborator: true, private: true, language: 'JavaScript', updated_at: '2026-01-01' },
@@ -9,6 +9,17 @@ const repos = [
 ];
 const data = { login: 'me', clone_dir: '', repos, invitations: [{ ...repos[0], invited_at: '2026-05-01' }, { ...repos[1], invited_at: '2026-06-01' }] };
 const options: Options = { view: 'collaborators', query: '', owners: [], visibility: '', sort: 'added' };
+
+test('fork links resolve renamed forks without sharing local paths', () => {
+  const parent = repos[1];
+  const fork = { ...repos[2], parent: 'Org/Team', local_path: '/projects/own' };
+  const other = { ...repos[0], parent: 'org/team' };
+  const { byName, forks } = indexForks([fork, parent, other]);
+  assert.equal(byName.get(fork.parent.toLowerCase()), parent);
+  assert.deepEqual(forks.get(parent.full_name), [fork, other]);
+  assert.equal(byName.get(parent.full_name)?.local_path, undefined);
+  assert.equal(indexForks([fork]).byName.has(parent.full_name), false);
+});
 
 test('latest push sorts independently of metadata updates, with missing dates last', () => {
   const pushData = { ...data, repos: [

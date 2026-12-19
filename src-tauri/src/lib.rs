@@ -1,3 +1,6 @@
+mod remote;
+
+use remote::split_repo;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, BufReader};
@@ -38,6 +41,7 @@ struct Repo {
     collaborator: bool,
     invited_at: Option<String>,
     open_prs: Option<u64>,
+    parent: Option<String>,
     local_path: Option<String>,
     avatar_url: Option<String>,
     icon: Option<String>,
@@ -83,17 +87,29 @@ fn gh<T: for<'a> Deserialize<'a>>(endpoint: &str, paginate: bool) -> Result<T, S
     serde_json::from_value(gh_json(&[endpoint], paginate)?).map_err(|e| e.to_string())
 }
 
-// Open pull request counts are only available through GraphQL.
-fn open_prs() -> Result<HashMap<String, u64>, String> {
-    let query = "query($endCursor: String) { viewer { repositories(first: 100, after: $endCursor, affiliations: [OWNER, COLLABORATOR, ORGANIZATION_MEMBER]) { pageInfo { hasNextPage endCursor } nodes { nameWithOwner pullRequests(states: OPEN) { totalCount } } } } }";
-    let pages = gh_json(&["graphql", "-f", &format!("query={query}")], true)?;
-    let nodes = pages.as_array().into_iter().flatten().filter_map(|p| p["data"]["viewer"]["repositories"]["nodes"].as_array()).flatten();
-    Ok(nodes.filter_map(|n| Some((n["nameWithOwner"].as_str()?.to_lowercase(), n["pullRequests"]["totalCount"].as_u64()?))).collect())
+struct RepoMetadata {
+    open_prs: Option<u64>,
+    parent: Option<String>,
 }
 
-fn repo(r: Raw, collaborator: bool, invited_at: Option<String>, open_prs: Option<u64>) -> Repo {
+fn repo_metadata() -> Result<HashMap<String, RepoMetadata>, String> {
+    let query = "query($endCursor: String) { viewer { repositories(first: 100, after: $endCursor, affiliations: [OWNER, COLLABORATOR, ORGANIZATION_MEMBER]) { pageInfo { hasNextPage endCursor } nodes { nameWithOwner parent { nameWithOwner } pullRequests(states: OPEN) { totalCount } } } } }";
+    let pages = gh_json(&["graphql", "-f", &format!("query={query}")], true)?;
+    let nodes = pages.as_array().into_iter().flatten().filter_map(|p| p["data"]["viewer"]["repositories"]["nodes"].as_array()).flatten();
+    Ok(nodes.filter_map(|n| {
+        let name = n["nameWithOwner"].as_str()?.to_lowercase();
+        Some((name, RepoMetadata {
+            open_prs: n["pullRequests"]["totalCount"].as_u64(),
+            parent: n["parent"]["nameWithOwner"].as_str().map(String::from),
+        }))
+    }).collect())
+}
+
+fn repo(r: Raw, collaborator: bool, invited_at: Option<String>, metadata: Option<&RepoMetadata>) -> Repo {
     let avatar_url = r.owner.avatar_url.clone();
-    Repo { id: r.id, full_name: r.full_name, description: r.description, private: r.private, language: r.language, updated_at: r.updated_at, pushed_at: r.pushed_at, archived: r.archived, collaborator, invited_at, open_prs, local_path: None, avatar_url, icon: None }
+    let open_prs = metadata.and_then(|m| m.open_prs);
+    let parent = metadata.and_then(|m| m.parent.clone());
+    Repo { id: r.id, full_name: r.full_name, description: r.description, private: r.private, language: r.language, updated_at: r.updated_at, pushed_at: r.pushed_at, archived: r.archived, collaborator, invited_at, open_prs, parent, local_path: None, avatar_url, icon: None }
 }
 
 #[derive(Serialize, Deserialize, Default)]
@@ -134,13 +150,8 @@ fn find_local(dir: &Path) -> HashMap<String, String> {
             }
             match std::fs::read_to_string(path.join(".git/config")) {
                 Ok(config) => {
-                    for line in config.lines() {
-                        let Some((key, url)) = line.split_once('=') else { continue };
-                        if key.trim() != "url" { continue }
-                        if let Some((_, rest)) = url.trim().split_once("github.com") {
-                            let repo = rest.trim_start_matches([':', '/']).trim_end_matches('/').trim_end_matches(".git");
-                            found.entry(repo.to_lowercase()).or_insert_with(|| path.to_string_lossy().into_owned());
-                        }
+                    if let Some(repo) = remote::github_origin(&config) {
+                        found.entry(repo).or_insert_with(|| path.to_string_lossy().into_owned());
                     }
                 }
                 Err(_) if depth > 1 && !path.join(".git").exists() => walk(&path, depth - 1, found),
@@ -180,14 +191,6 @@ fn find_icon(repo: &Path) -> Option<String> {
 #[tauri::command]
 fn repo_icon(path: String) -> Option<String> {
     find_icon(Path::new(&path))
-}
-
-fn split_repo(full_name: &str) -> Result<(&str, &str), String> {
-    let valid = |part: &str| !part.is_empty() && part.chars().any(|c| c != '.') && part.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c));
-    match full_name.split_once('/') {
-        Some((owner, name)) if valid(owner) && valid(name) => Ok((owner, name)),
-        _ => Err("Invalid repository name.".into()),
-    }
 }
 
 #[derive(Serialize)]
@@ -583,8 +586,8 @@ async fn overview(app: AppHandle) -> Result<Overview, String> {
         let repos: Vec<Raw> = gh("user/repos?affiliation=owner,collaborator,organization_member&sort=updated&per_page=100", true)?;
         let collabs: Vec<Raw> = gh("user/repos?affiliation=collaborator&per_page=100", true)?;
         let collab_ids: HashSet<u64> = collabs.iter().map(|r| r.id).collect();
-        // Counts are optional: on failure the UI simply shows no number.
-        let prs = open_prs().unwrap_or_default();
+        // The inventory is still useful without PR counts and fork links.
+        let metadata = repo_metadata().unwrap_or_default();
         let (invitations, warning) = match gh::<Vec<Invitation>>("user/repository_invitations?per_page=100", true) {
             Ok(v) => (v, None),
             Err(_) => (vec![], Some("Invitations could not be loaded. Check your GitHub permissions and try again.".to_string())),
@@ -592,7 +595,14 @@ async fn overview(app: AppHandle) -> Result<Overview, String> {
         Ok(Overview {
             login: user.login,
             clone_dir: dir.to_string_lossy().into_owned(),
-            repos: repos.into_iter().map(|r| { let c = collab_ids.contains(&r.id); let n = prs.get(&r.full_name.to_lowercase()).copied(); let mut x = repo(r, c, None, n); x.local_path = local.get(&x.full_name.to_lowercase()).cloned(); x.icon = x.local_path.as_deref().and_then(|p| find_icon(Path::new(p))); x }).collect(),
+            repos: repos.into_iter().map(|r| {
+                let name = r.full_name.to_lowercase();
+                let collaborator = collab_ids.contains(&r.id);
+                let mut item = repo(r, collaborator, None, metadata.get(&name));
+                item.local_path = local.get(&name).cloned();
+                item.icon = item.local_path.as_deref().and_then(|p| find_icon(Path::new(p)));
+                item
+            }).collect(),
             invitations: invitations.into_iter().map(|i| repo(i.repository, false, Some(i.created_at), None)).collect(),
             warning,
         })

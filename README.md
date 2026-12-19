@@ -86,6 +86,7 @@ To build the installer from source on a Mac, install the [development requiremen
 - **List or card layout**, remembered between launches
 - **System dark mode**, followed live
 - **One-click clone** into a folder you choose, and recursive detection of repos you already cloned
+- **Fork shortcuts** in the list and repository page. Jump between a fork and its parent, or open the parent on GitHub if it isn't in your list.
 - **Open with the apps you have**: Claude Desktop, Codex and the IDEs found on your `PATH`, with their logos
 - **Repository page**: files with per-type icons, line-numbered code viewer, rendered README, any GitHub branch
 - **Run README commands** (only on cloned repos, always after a confirmation) with a resizable output panel
@@ -135,6 +136,7 @@ The folder icon in the header shows where repositories are cloned (default `~/Pr
 
 - **Clone** runs `gh repo clone` into that folder.
 - Repos already on your disk are found by scanning the folder recursively (up to four levels), and get an **Open** menu.
+- GitPocket uses the GitHub URL of `origin` to identify a local copy. Adding an `upstream` remote to a fork keeps **Open** attached to the fork.
 - **Open** lists the installed apps: Claude Desktop (via its `claude://` link), Codex (`codex app`), and IDEs found on your `PATH` (VS Code, Cursor, Zed, VSCodium, JetBrains IDEs, Sublime Text).
 
 ### Repository page

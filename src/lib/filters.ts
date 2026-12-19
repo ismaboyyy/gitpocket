@@ -1,4 +1,5 @@
 export type Repo = {
+  parent?: string | null;
   id: number; full_name: string; description?: string | null; private: boolean; language?: string | null;
   updated_at?: string | null; pushed_at?: string | null; archived?: boolean; collaborator?: boolean; invited_at?: string | null; open_prs?: number | null; local_path?: string | null; avatar_url?: string | null; icon?: string | null;
 };
@@ -6,6 +7,20 @@ export type Overview = { login: string; clone_dir: string; repos: Repo[]; invita
 export type View = 'all' | 'collaborators' | 'shared' | 'invitations';
 export type Seen = Record<string, string | null>;
 export type Options = { view: View; query: string; owners: string[]; visibility: string; sort: string };
+
+// Build this from the full inventory so filters never hide a related repository.
+export function indexForks(repos: Repo[]) {
+  const byName = new Map(repos.map(repo => [repo.full_name.toLowerCase(), repo]));
+  const forks = new Map<string, Repo[]>();
+  for (const repo of repos) {
+    if (!repo.parent) continue;
+    const key = repo.parent.toLowerCase();
+    const siblings = forks.get(key) ?? [];
+    siblings.push(repo);
+    forks.set(key, siblings);
+  }
+  return { byName, forks };
+}
 
 export function trackAdditions(previous: Seen | null, repos: Pick<Repo, 'id'>[], now: string): Seen {
   const seen: Seen = { ...previous };

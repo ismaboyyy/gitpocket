@@ -65,7 +65,7 @@
 
   const sync = $derived.by(() => {
     if (!git) return null;
-    if (!git.upstream) return { label: 'No upstream', tone: 'secondary', ok: false };
+    if (!git.upstream) return { label: 'No tracking branch', tone: 'secondary', ok: false };
     if (git.ahead && git.behind) return { label: `Diverged (↑${git.ahead} ↓${git.behind})`, tone: 'destructive', ok: false };
     if (git.behind) return { label: `Behind by ${git.behind}`, tone: 'destructive', ok: false };
     if (git.ahead) return { label: `Ahead by ${git.ahead}`, tone: 'secondary', ok: false };
@@ -113,7 +113,9 @@
               <Badge variant={sync?.tone as 'secondary' | 'destructive'}>
                 {#if sync?.ok}<CircleCheckIcon />{:else}<CircleAlertIcon />{/if}{sync?.label}
               </Badge>
-              <p class="text-muted-foreground mt-1 text-xs">Based on the last fetch. Use ↻ to check GitHub.</p>
+              {#if git.upstream}
+                <p class="text-muted-foreground mt-1 text-xs">Based on the last fetch. Use ↻ to check GitHub.</p>
+              {/if}
             </dd>
           </div>
           <div>

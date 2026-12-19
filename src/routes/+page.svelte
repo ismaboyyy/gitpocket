@@ -10,11 +10,12 @@
   import * as Tabs from '$lib/components/ui/tabs';
   import RepoActions from '$lib/components/repo-actions.svelte';
   import RepoDetail from '$lib/components/repo-detail.svelte';
+  import ForkLinks from '$lib/components/fork-links.svelte';
   import { actions, loadTools } from '$lib/actions.svelte';
   import MultiSelect from '$lib/components/multi-select.svelte';
   import { languageColor } from '$lib/languages';
   import * as Select from '$lib/components/ui/select';
-  import { filterRepos, trackAdditions, type Overview, type Repo, type Seen, type View } from '$lib/filters';
+  import { filterRepos, indexForks, trackAdditions, type Overview, type Repo, type Seen, type View } from '$lib/filters';
 
   const sorts = { pushed: 'Last push', added: 'Recently detected', updated: 'Last update', name: 'Name' };
   const visibilities = { '': 'Public and private', private: 'Private', public: 'Public' };
@@ -35,6 +36,7 @@
   let search: HTMLInputElement | null = $state(null);
 
   const repos = $derived(data ? filterRepos(data, { view, query, owners: selectedOwners, visibility, sort }, seen) : []);
+  const index = $derived(indexForks(data?.repos ?? []));
   const owners = $derived(data ? [...new Set([...data.repos, ...data.invitations].map(r => r.full_name.split('/')[0]))].sort((a, b) => a.localeCompare(b)) : []);
   const counts = $derived<Record<View, number>>({
     all: data?.repos.length ?? 0,
@@ -99,7 +101,7 @@
   let detail = $state<Repo | null>(null);
   let scrollY = 0;
   function openRepo(repo: Repo) {
-    scrollY = window.scrollY;
+    if (!detail) scrollY = window.scrollY;
     detail = repo;
     window.scrollTo(0, 0);
   }
@@ -115,7 +117,11 @@
 <svelte:window onkeydown={e => { if (!detail && e.key === '/' && document.activeElement?.tagName !== 'INPUT') { e.preventDefault(); search?.focus(); } }} />
 
 {#if detail}
-  <RepoDetail repo={detail} onback={closeRepo} />
+  {#key detail.id}
+    <RepoDetail repo={detail} onback={closeRepo}>
+      <ForkLinks repo={detail} {index} onopen={openRepo} />
+    </RepoDetail>
+  {/key}
 {:else}
 
 <div class="bg-background/90 sticky top-0 z-10 border-b backdrop-blur">
@@ -201,7 +207,8 @@
           {#if repo.icon ?? repo.avatar_url}
             <img src={repo.icon ?? repo.avatar_url} alt="" loading="lazy" class="bg-muted size-9 shrink-0 rounded-md object-contain" onerror={e => ((e.currentTarget as HTMLElement).style.visibility = 'hidden')} />
           {/if}
-          <button class="min-w-0 flex-1 text-left" onclick={() => (view === 'invitations' ? openUrl(url) : openRepo(repo))} title={view === 'invitations' ? 'Open on GitHub' : 'Open repository'}>
+          <div class="min-w-0 flex-1">
+          <button class="block w-full text-left" onclick={() => (view === 'invitations' ? openUrl(url) : openRepo(repo))} title={view === 'invitations' ? 'Open on GitHub' : 'Open repository'}>
             <div class="flex items-center gap-2">
               <span class="truncate font-medium">{repo.full_name}</span>
               {#if repo.private}<Badge variant="secondary"><LockIcon /> Private</Badge>{/if}
@@ -209,6 +216,10 @@
             </div>
             <p class="text-muted-foreground text-sm {layout === 'cards' ? 'line-clamp-2' : 'truncate'}">{repo.description || 'No description.'}</p>
           </button>
+          {#if view !== 'invitations'}
+            <ForkLinks {repo} {index} onopen={openRepo} />
+          {/if}
+          </div>
           </div>
           <div class="text-muted-foreground shrink-0 text-xs {layout === 'cards' ? 'flex gap-2' : 'hidden text-right sm:block'}">
             {#if repo.language}

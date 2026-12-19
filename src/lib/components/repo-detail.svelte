@@ -1,7 +1,7 @@
 <script lang="ts">
   import { invoke } from '@tauri-apps/api/core';
   import { openUrl } from '@tauri-apps/plugin-opener';
-  import { onMount } from 'svelte';
+  import { onMount, type Snippet } from 'svelte';
   import { ArrowLeftIcon, ExternalLinkIcon, FolderIcon, HardDriveIcon, LockIcon } from '@lucide/svelte';
   import { Badge } from '$lib/components/ui/badge';
   import { Button } from '$lib/components/ui/button';
@@ -21,7 +21,7 @@
   type Entry = { name: string; path: string; type: string; size: number };
   type Detail = { default_branch: string; readme: string | null; readme_path: string | null };
 
-  let { repo, onback }: { repo: Repo; onback: () => void } = $props();
+  let { repo, onback, children }: { repo: Repo; onback: () => void; children: Snippet } = $props();
 
   let detail = $state<Detail | null>(null);
   let entries = $state<Entry[]>([]);
@@ -142,6 +142,7 @@
           {/if}
         </div>
         <p class="text-muted-foreground truncate text-sm">{repo.description || 'No description.'}</p>
+        {@render children()}
       </div>
       <div class="flex shrink-0 gap-2">
         <RepoActions {repo} />

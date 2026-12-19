@@ -66,6 +66,9 @@ jobs:
       - name: Check
         run: cargo check --locked --manifest-path src-tauri/Cargo.toml
 
+      - name: Test
+        run: cargo test --locked --manifest-path src-tauri/Cargo.toml --lib
+
   build-app:
     name: Build app (debug .deb)
     # Runs in parallel with the checks. Built on every push to develop, and on
